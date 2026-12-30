@@ -1,8 +1,10 @@
 // Service Worker pour le caching hors ligne
 
-// Important : ce numéro de version doit rester identique à celui affiché
-// sous le titre dans index.html (élément .app-version).
-const CACHE_NAME = 'translation-app-v14';
+// Version courante de l'application : à incrémenter (+1) à chaque mise à jour.
+// Important : ce numéro doit rester identique à celui affiché sous le titre
+// dans index.html (élément .app-version), au format "Version N".
+const APP_VERSION = 1;
+const CACHE_NAME = 'translation-app-v' + APP_VERSION;
 // Les icônes sont intégrées en data URI dans manifest.json et index.html :
 // aucun fichier image externe n'est requis (pas de favicon.ico à mettre en cache).
 const urlsToCache = [
