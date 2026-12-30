@@ -55,9 +55,14 @@ let speechTranscript = ''; // Transcript cumulé de la dictée en cours
 let lastSpeechActivityAt = 0; // Horodatage de la dernière activité vocale détectée
 let silenceTimer = null; // Timer de détection du silence vocal
 let speechErrorOccurred = false; // Une erreur de reconnaissance s'est produite
+let speechStopRequested = false; // Arrêt volontaire de la dictée (silence détecté ou clic manuel)
+let speechSessionBase = ''; // Transcript cumulé avant un redémarrage automatique
+let speechRestartAttempts = 0; // Redémarrages consécutifs sans nouvelle activité vocale
 
 // Seuil de silence vocal (en ms) au bout duquel la dictée s'arrête automatiquement
 const SPEECH_SILENCE_THRESHOLD_MS = 2000;
+// Nombre maximal de redémarrages automatiques consécutifs sans nouvelle parole
+const SPEECH_MAX_RESTART_ATTEMPTS = 10;
 
 // Historique des traductions
 const HISTORY_STORAGE_KEY = 'translationHistory';
@@ -80,6 +85,7 @@ const inputLangBtn = document.getElementById('input-lang-btn');
 const outputLangBtn = document.getElementById('output-lang-btn');
 const inputLangMenu = document.getElementById('input-lang-menu');
 const outputLangMenu = document.getElementById('output-lang-menu');
+const resetBtn = document.getElementById('reset-btn');
 
 // Initialisation de l'application
 document.addEventListener('DOMContentLoaded', function() {
@@ -153,6 +159,9 @@ document.addEventListener('DOMContentLoaded', function() {
     renderHistory();
     exportHistoryBtn.addEventListener('click', exportHistoryCSV);
     clearHistoryBtn.addEventListener('click', clearAllHistory);
+
+    // Bouton de réinitialisation : efface le contenu des deux champs
+    resetBtn.addEventListener('click', resetTextFields);
 });
 
 // ===================== Gestion des langues =====================
@@ -251,6 +260,15 @@ function closeLanguageMenus() {
         target.menu.classList.remove('open');
         target.btn.setAttribute('aria-expanded', 'false');
     });
+}
+
+// Efface le contenu des deux champs d'édition
+function resetTextFields() {
+    inputText.value = '';
+    outputText.value = '';
+    lastModifiedField = null;
+    saveToLocalStorage();
+    showStatus('Champs effacés', 'info');
 }
 
 // Gestion du clic sur le bouton de lecture vocale (synthèse vocale native)
@@ -370,12 +388,24 @@ function scheduleSilenceCheck() {
 
         if (elapsed >= SPEECH_SILENCE_THRESHOLD_MS) {
             // Silence suffisamment long : on termine la dictée
+            speechStopRequested = true;
+
             if (isListening && recognition) {
                 try {
                     recognition.stop();
                 } catch (error) {
                     console.error('Erreur lors de l\'arrêt de la reconnaissance:', error);
+                    isListening = false;
+                    speechBtn.classList.remove('listening');
+                    speechBtn.title = 'Microphone';
+                    applySpeechTranscript();
                 }
+            } else {
+                // Aucune écoute active : on applique directement le transcript recueilli
+                isListening = false;
+                speechBtn.classList.remove('listening');
+                speechBtn.title = 'Microphone';
+                applySpeechTranscript();
             }
         } else {
             // De l'activité vocale a été détectée entre-temps : on replanifie
@@ -389,6 +419,41 @@ function clearSilenceTimer() {
     if (silenceTimer !== null) {
         clearTimeout(silenceTimer);
         silenceTimer = null;
+    }
+}
+
+// Concatène deux portions de transcript en évitant les espaces superflus
+function joinTranscriptParts(first, second) {
+    const a = (first || '').trim();
+    const b = (second || '').trim();
+    return a ? (b ? a + ' ' + b : a) : b;
+}
+
+// Redémarre automatiquement la reconnaissance après une fin spontanée du navigateur
+function restartSpeechRecognition() {
+    if (!recognition || speechStopRequested || speechErrorOccurred) {
+        return;
+    }
+
+    if (speechRestartAttempts >= SPEECH_MAX_RESTART_ATTEMPTS) {
+        // Trop de redémarrages consécutifs sans nouvelle parole : on arrête proprement
+        speechStopRequested = true;
+        isListening = false;
+        speechBtn.classList.remove('listening');
+        speechBtn.title = 'Microphone';
+        clearSilenceTimer();
+        applySpeechTranscript();
+        return;
+    }
+
+    try {
+        speechRestartAttempts++;
+        recognition.start();
+    } catch (error) {
+        // La session précédente n'est pas encore totalement libérée : nouvelle tentative
+        setTimeout(function() {
+            restartSpeechRecognition();
+        }, 200);
     }
 }
 
@@ -463,6 +528,7 @@ function handleSpeechClick() {
 
     // Un second clic pendant l'écoute arrête la reconnaissance
     if (isListening && recognition) {
+        speechStopRequested = true;
         try {
             recognition.stop();
         } catch (error) {
@@ -490,7 +556,10 @@ function handleSpeechClick() {
 
     // Réinitialiser l'état de la session de dictée
     speechTranscript = '';
+    speechSessionBase = '';
+    speechStopRequested = false;
     speechErrorOccurred = false;
+    speechRestartAttempts = 0;
     lastSpeechActivityAt = Date.now();
     clearSilenceTimer();
 
@@ -544,14 +613,24 @@ function handleSpeechClick() {
         transcript = transcript.replace(/\s+/g, ' ').trim();
 
         // Le transcript est conservé pour être appliqué à la fin de la dictée
-        // (quand la reconnaissance s'arrête après un silence suffisamment long)
+        // (quand la reconnaissance s'arrête après un silence suffisamment long).
+        // speechSessionBase contient les segments déjà reconnus avant un redémarrage.
         if (transcript) {
-            speechTranscript = transcript;
+            speechTranscript = joinTranscriptParts(speechSessionBase, transcript);
+            speechRestartAttempts = 0;
         }
     };
 
     recognition.onerror = function(event) {
         console.error('Erreur de reconnaissance vocale:', event.error);
+
+        // "no-speech" : simple absence de parole sur ce segment.
+        // On laisse onend redémarrer la reconnaissance pour continuer la dictée.
+        if (event.error === 'no-speech') {
+            return;
+        }
+
+        // Erreur fatale : on arrête la dictée et on informe l'utilisateur
         speechErrorOccurred = true;
         clearSilenceTimer();
         isListening = false;
@@ -561,15 +640,36 @@ function handleSpeechClick() {
     };
 
     recognition.onend = function() {
-        isListening = false;
-        speechBtn.classList.remove('listening');
-        speechBtn.title = 'Microphone';
-        clearSilenceTimer();
-
-        // Application unique du transcript complet, sauf en cas d'erreur de reconnaissance
-        if (!speechErrorOccurred) {
+        // Cas 1 : arrêt volontaire (silence de 2 s détecté ou second clic sur le micro)
+        if (speechStopRequested) {
+            clearSilenceTimer();
+            isListening = false;
+            speechBtn.classList.remove('listening');
+            speechBtn.title = 'Microphone';
             applySpeechTranscript();
+            return;
         }
+
+        // Cas 2 : erreur fatale : on ne redémarre pas
+        if (speechErrorOccurred) {
+            clearSilenceTimer();
+            isListening = false;
+            speechBtn.classList.remove('listening');
+            speechBtn.title = 'Microphone';
+            return;
+        }
+
+        // Cas 3 : fin spontanée du navigateur (respiration, courte pause, "no-speech"...)
+        // La dictée n'est pas terminée : on conserve le transcript accumulé
+        // et on redémarre automatiquement la reconnaissance.
+        speechSessionBase = speechTranscript;
+
+        // Le timer de silence doit continuer de courir pendant le redémarrage
+        if (silenceTimer === null) {
+            scheduleSilenceCheck();
+        }
+
+        restartSpeechRecognition();
     };
 
     try {
