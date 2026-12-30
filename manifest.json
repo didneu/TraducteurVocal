@@ -1,6 +1,6 @@
 {
-    "name": "Traducteur PWA",
-    "short_name": "Traducteur",
+    "name": "Traducteur Vocal",
+    "short_name": "Traducteur Vocal",
     "description": "Un traducteur bidirectionnel installable en PWA",
     "start_url": "./index.html",
     "scope": "./",
