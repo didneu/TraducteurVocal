@@ -60,7 +60,7 @@ let speechSessionBase = ''; // Transcript cumulé avant un redémarrage automati
 let speechRestartAttempts = 0; // Redémarrages consécutifs sans nouvelle activité vocale
 
 // Seuil de silence vocal (en ms) au bout duquel la dictée s'arrête automatiquement
-const SPEECH_SILENCE_THRESHOLD_MS = 2000;
+const SPEECH_SILENCE_THRESHOLD_MS = 1000;
 // Nombre maximal de redémarrages automatiques consécutifs sans nouvelle parole
 const SPEECH_MAX_RESTART_ATTEMPTS = 10;
 
