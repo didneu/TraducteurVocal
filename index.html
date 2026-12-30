@@ -16,7 +16,18 @@
         <h1>Bienvenue dans votre traducteur</h1>
         
         <div class="translation-container">
-            <textarea id="input-text" placeholder="Écrivez votre texte en français ici..."></textarea>
+            <div class="field-block">
+                <div class="language-label" id="input-lang-label">Français</div>
+                <div class="field-row">
+                    <textarea id="input-text" placeholder="Écrivez votre texte en français ici..."></textarea>
+                    <div class="language-selector">
+                        <button id="input-lang-btn" type="button" class="language-btn" title="Choisir la langue" aria-haspopup="true" aria-expanded="false">
+                            <span class="globe-icon">🌐</span>
+                        </button>
+                        <div id="input-lang-menu" class="language-menu" role="menu"></div>
+                    </div>
+                </div>
+            </div>
             <div class="button-group">
                 <button id="translate-btn">Traduire</button>
                 <button id="speech-btn" type="button" class="speech-button">
@@ -26,7 +37,18 @@
                     <span class="speaker-icon">🔊</span>
                 </button>
             </div>
-            <textarea id="output-text" placeholder="Write your English text here..."></textarea>
+            <div class="field-block">
+                <div class="language-label" id="output-lang-label">Anglais</div>
+                <div class="field-row">
+                    <textarea id="output-text" placeholder="Write your English text here..."></textarea>
+                    <div class="language-selector">
+                        <button id="output-lang-btn" type="button" class="language-btn" title="Choisir la langue" aria-haspopup="true" aria-expanded="false">
+                            <span class="globe-icon">🌐</span>
+                        </button>
+                        <div id="output-lang-menu" class="language-menu" role="menu"></div>
+                    </div>
+                </div>
+            </div>
         </div>
         
         <div id="status-message"></div>

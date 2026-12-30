@@ -1,5 +1,7 @@
 # RÈGLE CRITIQUE N°1 (PRIORITAIRE SUR TOUT)
-Tu as l'interdiction formelle et absolue d'utiliser l'outil `execute_command` (aucune commande terminal, PowerShell, bash, `ls`, `dir`, `cat`, `node`, etc., même en lecture seule).
+Tu as l'interdiction absolue d'exécuter ou de proposer la moindre commande terminal, PowerShell ou shell (aucun `dir`, `ls`, `cat`, `node`, etc.). Pour découvrir et modifier le projet, utilise uniquement tes outils internes de lecture, de recherche dans le code et d'édition de fichiers.
+
+
 Pour explorer, lire ou modifier le projet, utilise EXCLUSIVEMENT les outils natifs de fichiers : `list_files`, `read_file`, `write_to_file` et `replace_in_file`.
 
 # Règles générales
