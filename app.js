@@ -51,6 +51,13 @@ const LANGUAGES = {
 let inputLang = 'fr'; // Langue sélectionnée pour #input-text
 let outputLang = 'en'; // Langue sélectionnée pour #output-text
 let speechTargetField = 'input'; // Champ cible de la dictée en cours ('input' ou 'output')
+let speechTranscript = ''; // Transcript cumulé de la dictée en cours
+let lastSpeechActivityAt = 0; // Horodatage de la dernière activité vocale détectée
+let silenceTimer = null; // Timer de détection du silence vocal
+let speechErrorOccurred = false; // Une erreur de reconnaissance s'est produite
+
+// Seuil de silence vocal (en ms) au bout duquel la dictée s'arrête automatiquement
+const SPEECH_SILENCE_THRESHOLD_MS = 2000;
 
 // Historique des traductions
 const HISTORY_STORAGE_KEY = 'translationHistory';
@@ -352,6 +359,96 @@ function stopSpeakingState() {
     speakBtn.title = 'Lire le texte à voix haute';
 }
 
+// Planifie la vérification du silence vocal après la dernière activité détectée
+function scheduleSilenceCheck() {
+    clearSilenceTimer();
+
+    silenceTimer = setTimeout(function() {
+        silenceTimer = null;
+
+        const elapsed = Date.now() - lastSpeechActivityAt;
+
+        if (elapsed >= SPEECH_SILENCE_THRESHOLD_MS) {
+            // Silence suffisamment long : on termine la dictée
+            if (isListening && recognition) {
+                try {
+                    recognition.stop();
+                } catch (error) {
+                    console.error('Erreur lors de l\'arrêt de la reconnaissance:', error);
+                }
+            }
+        } else {
+            // De l'activité vocale a été détectée entre-temps : on replanifie
+            scheduleSilenceCheck();
+        }
+    }, SPEECH_SILENCE_THRESHOLD_MS);
+}
+
+// Annule le timer de détection de silence en cours
+function clearSilenceTimer() {
+    if (silenceTimer !== null) {
+        clearTimeout(silenceTimer);
+        silenceTimer = null;
+    }
+}
+
+// Applique le transcript complet de la dictée au champ cible (une seule fois, à la fin)
+function applySpeechTranscript() {
+    const transcript = speechTranscript;
+    speechTranscript = '';
+
+    if (!transcript) {
+        return;
+    }
+
+    // Transcript identique au précédent : on l'ignore
+    if (transcript === lastDictatedText) {
+        return;
+    }
+
+    lastDictatedText = transcript;
+
+    const targetField = (speechTargetField === 'output') ? outputText : inputText;
+    let newValue;
+    let caretPosition = null;
+
+    if (speechSelectionActive) {
+        // Remplacement : le texte sélectionné laisse place au transcript dicté,
+        // le texte avant et après la sélection est conservé tel quel
+        const needsSpaceBefore = speechPrefix && !/\s$/.test(speechPrefix);
+        const needsSpaceAfter = speechSuffix && !/^\s/.test(speechSuffix);
+
+        newValue = speechPrefix + (needsSpaceBefore ? ' ' : '') + transcript + (needsSpaceAfter ? ' ' : '') + speechSuffix;
+
+        // Le curseur sera placé juste après le texte dicté
+        caretPosition = speechPrefix.length + (needsSpaceBefore ? 1 : 0) + transcript.length;
+    } else {
+        // Le champ est reconstruit : texte d'origine + transcript complet
+        // (aucune répétition possible, contrairement à un ajout successif)
+        newValue = speechBaseText ? speechBaseText + ' ' + transcript : transcript;
+    }
+
+    // Copier le texte dans le champ correspondant à la dictée
+    if (speechTargetField === 'input') {
+        lastModifiedField = 'input';
+        inputText.value = newValue;
+    } else {
+        lastModifiedField = 'output';
+        outputText.value = newValue;
+    }
+
+    // Curseur positionné après le texte dicté (cas du remplacement d'une sélection)
+    if (caretPosition !== null) {
+        targetField.setSelectionRange(caretPosition, caretPosition);
+    }
+
+    saveToLocalStorage();
+
+    // Traduction immédiate du texte dicté, suivie automatiquement de sa lecture vocale
+    autoSpeakAfterTranslation = true;
+    translateText();
+}
+
 // Gestion du clic sur le bouton micro (dictée vocale)
 function handleSpeechClick() {
     // Retour visuel immédiat, avant toute autre opération
@@ -382,12 +479,20 @@ function handleSpeechClick() {
     // Nouvelle instance à chaque clic pour repartir d'un état propre
     recognition = new SpeechRecognition();
     recognition.lang = currentLanguage;
-    recognition.interimResults = false;
-    recognition.continuous = false;
+    recognition.interimResults = true;
+    // Mode continu : la reconnaissance ne s'arrête plus toute seule après quelques secondes.
+    // C'est la détection de silence (scheduleSilenceCheck) qui met fin à la dictée.
+    recognition.continuous = true;
     recognition.maxAlternatives = 1;
 
     // Champ cible de la dictée
     const targetField = (speechTargetField === 'output') ? outputText : inputText;
+
+    // Réinitialiser l'état de la session de dictée
+    speechTranscript = '';
+    speechErrorOccurred = false;
+    lastSpeechActivityAt = Date.now();
+    clearSilenceTimer();
 
     // Une sélection active signifie que la dictée doit REMPLACER le texte sélectionné.
     // Sans sélection, la dictée s'ajoute à la suite du texte existant.
@@ -420,6 +525,10 @@ function handleSpeechClick() {
             return;
         }
 
+        // Toute activité vocale (interim ou final) repousse l'arrêt automatique
+        lastSpeechActivityAt = Date.now();
+        scheduleSilenceCheck();
+
         // Chrome peut déclencher onresult plusieurs fois avec des résultats cumulatifs
         // (results[0] = début de la phrase, results[1] = suite, etc.).
         // On reconstitue donc l'intégralité du transcript final de la session.
@@ -434,59 +543,17 @@ function handleSpeechClick() {
 
         transcript = transcript.replace(/\s+/g, ' ').trim();
 
-        if (!transcript) {
-            return;
+        // Le transcript est conservé pour être appliqué à la fin de la dictée
+        // (quand la reconnaissance s'arrête après un silence suffisamment long)
+        if (transcript) {
+            speechTranscript = transcript;
         }
-
-        // Transcript identique au précédent : c'est un rappel du même résultat, on l'ignore
-        if (transcript === lastDictatedText) {
-            return;
-        }
-
-        lastDictatedText = transcript;
-
-        let newValue;
-        let caretPosition = null;
-
-        if (speechSelectionActive) {
-            // Remplacement : le texte sélectionné laisse place au transcript dicté,
-            // le texte avant et après la sélection est conservé tel quel
-            const needsSpaceBefore = speechPrefix && !/\s$/.test(speechPrefix);
-            const needsSpaceAfter = speechSuffix && !/^\s/.test(speechSuffix);
-
-            newValue = speechPrefix + (needsSpaceBefore ? ' ' : '') + transcript + (needsSpaceAfter ? ' ' : '') + speechSuffix;
-
-            // Le curseur sera placé juste après le texte dicté
-            caretPosition = speechPrefix.length + (needsSpaceBefore ? 1 : 0) + transcript.length;
-        } else {
-            // Le champ est reconstruit : texte d'origine + transcript complet
-            // (aucune répétition possible, contrairement à un ajout successif)
-            newValue = speechBaseText ? speechBaseText + ' ' + transcript : transcript;
-        }
-
-        // Copier le texte dans le champ correspondant à la dictée
-        if (speechTargetField === 'input') {
-            lastModifiedField = 'input';
-            inputText.value = newValue;
-        } else {
-            lastModifiedField = 'output';
-            outputText.value = newValue;
-        }
-
-        // Curseur positionné après le texte dicté (cas du remplacement d'une sélection)
-        if (caretPosition !== null) {
-            targetField.setSelectionRange(caretPosition, caretPosition);
-        }
-
-        saveToLocalStorage();
-
-        // Traduction immédiate du texte dicté, suivie automatiquement de sa lecture vocale
-        autoSpeakAfterTranslation = true;
-        translateText();
     };
 
     recognition.onerror = function(event) {
         console.error('Erreur de reconnaissance vocale:', event.error);
+        speechErrorOccurred = true;
+        clearSilenceTimer();
         isListening = false;
         speechBtn.classList.remove('listening');
         speechBtn.title = 'Microphone';
@@ -497,6 +564,12 @@ function handleSpeechClick() {
         isListening = false;
         speechBtn.classList.remove('listening');
         speechBtn.title = 'Microphone';
+        clearSilenceTimer();
+
+        // Application unique du transcript complet, sauf en cas d'erreur de reconnaissance
+        if (!speechErrorOccurred) {
+            applySpeechTranscript();
+        }
     };
 
     try {
