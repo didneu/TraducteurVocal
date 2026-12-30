@@ -1,0 +1,26 @@
+{
+    "name": "Traducteur PWA",
+    "short_name": "Traducteur",
+    "description": "Un traducteur bidirectionnel installable en PWA",
+    "start_url": "./index.html",
+    "scope": "./",
+    "display": "standalone",
+    "background_color": "#e8f5e9",
+    "theme_color": "#4CAF50",
+    "icons": [
+        {
+            "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192' width='192' height='192'%3E%3Crect width='192' height='192' fill='%234CAF50'/%3E%3Cpath d='M56 68h52V54l32 24-32 24v-14H56z' fill='%23FFFFFF'/%3E%3Cpath d='M136 104H84V90l-32 24 32 24v-14h52z' fill='%23FFFFFF'/%3E%3C/svg%3E",
+            "sizes": "192x192",
+            "type": "image/svg+xml",
+            "purpose": "any maskable"
+        },
+        {
+            "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192' width='512' height='512'%3E%3Crect width='192' height='192' fill='%234CAF50'/%3E%3Cpath d='M56 68h52V54l32 24-32 24v-14H56z' fill='%23FFFFFF'/%3E%3Cpath d='M136 104H84V90l-32 24 32 24v-14h52z' fill='%23FFFFFF'/%3E%3C/svg%3E",
+            "sizes": "512x512",
+            "type": "image/svg+xml",
+            "purpose": "any maskable"
+        }
+    ],
+    "lang": "fr",
+    "dir": "ltr"
+}

@@ -1,0 +1,10 @@
+# Règles système permanentes pour ce projet
+
+1. **Langue :** Réponds toujours en français clair et concis.
+2. **Respect strict des modes Plan et Act :**
+   - En **mode Plan** : Ne modifie aucun fichier et ne lance aucune commande terminal. Rédige uniquement un plan structuré en texte clair.
+   - En **mode Act** : N'affiche JAMAIS de blocs de code complets dans le chat. Utilise directement tes outils `write_to_file` ou `replace_in_file` pour modifier les fichiers sur le disque.
+3. **Interdiction absolue du terminal :** N'utilise JAMAIS l'outil `execute_command` (aucune commande PowerShell, bash, node ou autre dans le terminal, même pour vérifier ou diagnostiquer un fichier). Utilise uniquement `read_file`, `write_to_file` et `replace_in_file`.
+
+
+4. **Architecture PWA :** Ce projet est une Progressive Web App (HTML5, CSS3, JavaScript vanilla) fonctionnant hors ligne (`manifest.json` et `sw.js`). Ne propose pas de frameworks lourds (React, Vue, etc.).
