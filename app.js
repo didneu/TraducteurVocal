@@ -14,6 +14,10 @@ let currentUtterance = null; // Énoncé en cours de lecture (anti-événements 
 let lastTranslationDirection = null; // Dernier sens traduit : 'fr-en' (input -> output) ou 'en-fr' (output -> input)
 let autoSpeakAfterTranslation = false; // Lecture vocale automatique de la traduction issue du micro
 
+// Historique des traductions
+const HISTORY_STORAGE_KEY = 'translationHistory';
+const MAX_HISTORY_ITEMS = 50; // Nombre maximal d'entrées conservées
+
 // Éléments DOM
 const inputText = document.getElementById('input-text');
 const outputText = document.getElementById('output-text');
@@ -21,6 +25,10 @@ const translateBtn = document.getElementById('translate-btn');
 const speechBtn = document.getElementById('speech-btn');
 const speakBtn = document.getElementById('speak-btn');
 const statusMessage = document.getElementById('status-message');
+const historyList = document.getElementById('history-list');
+const historyEmpty = document.getElementById('history-empty');
+const exportHistoryBtn = document.getElementById('export-history-btn');
+const clearHistoryBtn = document.getElementById('clear-history-btn');
 
 // Initialisation de l'application
 document.addEventListener('DOMContentLoaded', function() {
@@ -66,6 +74,11 @@ document.addEventListener('DOMContentLoaded', function() {
 
     // Écouteur du bouton de lecture vocale
     speakBtn.addEventListener('click', handleSpeakClick);
+
+    // Historique : affichage initial et boutons d'export / suppression totale
+    renderHistory();
+    exportHistoryBtn.addEventListener('click', exportHistoryCSV);
+    clearHistoryBtn.addEventListener('click', clearAllHistory);
 });
 
 // Gestion du clic sur le bouton de lecture vocale (synthèse vocale native)
@@ -403,6 +416,15 @@ async function translateText() {
             lastTranslationDirection = 'en-fr';
         }
 
+        // Enregistrer la traduction réussie dans l'historique.
+        // La dictée vocale passe également par cette fonction : bouton et dictée
+        // alimentent donc l'historique de la même façon.
+        saveToHistory(
+            direction === 'input' ? 'fr-en' : 'en-fr',
+            textToTranslate,
+            translatedText
+        );
+
         saveToLocalStorage();
         showStatus('Traduction terminée', 'success');
 
@@ -471,6 +493,226 @@ function restoreFromLocalStorage() {
     } catch (error) {
         console.error('Erreur lors de la restauration depuis localStorage:', error);
     }
+}
+
+// ===================== Historique des traductions =====================
+
+// Charge l'historique depuis localStorage (tableau d'entrées)
+function loadHistory() {
+    try {
+        const savedHistory = localStorage.getItem(HISTORY_STORAGE_KEY);
+        if (!savedHistory) {
+            return [];
+        }
+        const history = JSON.parse(savedHistory);
+        return Array.isArray(history) ? history : [];
+    } catch (error) {
+        console.error('Erreur lors du chargement de l\'historique:', error);
+        return [];
+    }
+}
+
+// Sauvegarde le tableau d'historique dans localStorage
+function persistHistory(history) {
+    try {
+        localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(history));
+    } catch (error) {
+        console.error('Erreur lors de la sauvegarde de l\'historique:', error);
+    }
+}
+
+// Ajoute une entrée en tête de l'historique (limité à MAX_HISTORY_ITEMS)
+function saveToHistory(direction, originalText, translatedText) {
+    // On n'enregistre que les traductions complètes et réussies
+    if (!originalText || !translatedText) {
+        return;
+    }
+
+    const history = loadHistory();
+
+    history.unshift({
+        id: Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8),
+        timestamp: new Date().toISOString(),
+        direction: direction, // 'fr-en' ou 'en-fr'
+        originalText: originalText,
+        translatedText: translatedText
+    });
+
+    // Les entrées les plus anciennes sont supprimées au-delà de la limite
+    persistHistory(history.slice(0, MAX_HISTORY_ITEMS));
+    renderHistory();
+}
+
+// Formate une date ISO en date/heure lisible (jj/mm/aaaa hh:mm)
+function formatHistoryDate(isoDate) {
+    const date = new Date(isoDate);
+    if (isNaN(date.getTime())) {
+        return '';
+    }
+    return date.toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' });
+}
+
+// Reconstruit l'affichage de l'historique
+function renderHistory() {
+    const history = loadHistory();
+    historyList.innerHTML = '';
+
+    if (history.length === 0) {
+        historyEmpty.style.display = 'block';
+        return;
+    }
+
+    historyEmpty.style.display = 'none';
+
+    history.forEach(function(entry) {
+        const item = document.createElement('div');
+        item.className = 'history-item';
+
+        // Partie cliquable : recharge les textes et les réécoute
+        const content = document.createElement('button');
+        content.type = 'button';
+        content.className = 'history-item-content';
+        content.title = 'Recharger cette traduction dans les champs';
+
+        const meta = document.createElement('div');
+        meta.className = 'history-item-meta';
+        meta.textContent = (entry.direction === 'fr-en' ? 'FR → EN' : 'EN → FR') + ' · ' + formatHistoryDate(entry.timestamp);
+
+        const original = document.createElement('div');
+        original.className = 'history-item-original';
+        original.textContent = entry.originalText;
+
+        const translated = document.createElement('div');
+        translated.className = 'history-item-translated';
+        translated.textContent = entry.translatedText;
+
+        content.appendChild(meta);
+        content.appendChild(original);
+        content.appendChild(translated);
+
+        content.addEventListener('click', function() {
+            reloadHistoryEntry(entry.id);
+        });
+
+        // Bouton individuel de suppression
+        const deleteBtn = document.createElement('button');
+        deleteBtn.type = 'button';
+        deleteBtn.className = 'history-delete-btn';
+        deleteBtn.title = 'Supprimer cette entrée';
+        deleteBtn.setAttribute('aria-label', 'Supprimer cette entrée');
+        deleteBtn.textContent = '🗑️';
+
+        deleteBtn.addEventListener('click', function(event) {
+            event.stopPropagation();
+            deleteHistoryEntry(entry.id);
+        });
+
+        item.appendChild(content);
+        item.appendChild(deleteBtn);
+        historyList.appendChild(item);
+    });
+}
+
+// Recharge une entrée dans les champs et la réécoute
+function reloadHistoryEntry(id) {
+    const entry = loadHistory().find(function(item) {
+        return item.id === id;
+    });
+
+    if (!entry) {
+        return;
+    }
+
+    if (entry.direction === 'fr-en') {
+        inputText.value = entry.originalText;
+        outputText.value = entry.translatedText;
+        lastModifiedField = 'input';
+        currentLanguage = 'fr-FR';
+    } else {
+        inputText.value = entry.translatedText;
+        outputText.value = entry.originalText;
+        lastModifiedField = 'output';
+        currentLanguage = 'en-US';
+    }
+
+    saveToLocalStorage();
+    showStatus('Traduction rechargée depuis l\'historique', 'success');
+
+    // Réécoute du texte traduit dans sa langue
+    speakText(entry.translatedText, entry.direction === 'fr-en' ? 'en-US' : 'fr-FR');
+}
+
+// Supprime une entrée de l'historique
+function deleteHistoryEntry(id) {
+    const history = loadHistory().filter(function(item) {
+        return item.id !== id;
+    });
+
+    persistHistory(history);
+    renderHistory();
+    showStatus('Entrée supprimée de l\'historique', 'info');
+}
+
+// Supprime tout l'historique (après confirmation)
+function clearAllHistory() {
+    if (loadHistory().length === 0) {
+        showStatus('L\'historique est déjà vide', 'info');
+        return;
+    }
+
+    if (!window.confirm('Supprimer définitivement tout l\'historique des traductions ?')) {
+        return;
+    }
+
+    persistHistory([]);
+    renderHistory();
+    showStatus('Historique entièrement effacé', 'success');
+}
+
+// Échappe une valeur pour un champ CSV (guillemets doubles, guillemets internes doublés)
+function escapeCsvValue(value) {
+    return '"' + String(value == null ? '' : value).replace(/"/g, '""') + '"';
+}
+
+// Exporte tout l'historique dans un fichier CSV (séparateur ';', compatible Excel)
+function exportHistoryCSV() {
+    const history = loadHistory();
+
+    if (history.length === 0) {
+        showStatus('Aucune entrée à exporter', 'error');
+        return;
+    }
+
+    const lines = ['Date;Sens;Texte original;Texte traduit'];
+
+    history.forEach(function(entry) {
+        lines.push([
+            escapeCsvValue(formatHistoryDate(entry.timestamp)),
+            escapeCsvValue(entry.direction === 'fr-en' ? 'FR → EN' : 'EN → FR'),
+            escapeCsvValue(entry.originalText),
+            escapeCsvValue(entry.translatedText)
+        ].join(';'));
+    });
+
+    // BOM UTF-8 pour que les accents s'affichent correctement dans Excel
+    const csvContent = '\uFEFF' + lines.join('\r\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+
+    const now = new Date();
+    const datePart = now.getFullYear() + '-' +
+        String(now.getMonth() + 1).padStart(2, '0') + '-' +
+        String(now.getDate()).padStart(2, '0');
+
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'historique-traductions-' + datePart + '.csv';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+
+    showStatus('Historique exporté en CSV', 'success');
 }
 
 // Gestion des événements hors ligne
